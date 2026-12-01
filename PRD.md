@@ -18,7 +18,7 @@ Job seekers routinely apply to 30–100+ positions across multiple channels (Lin
 * **No actionable insights** on conversion rates because status changes overwrite historical progress.
 
 ### 1.2 Solution
-**ApplyFlow** is an offline-first, privacy-focused Flutter mobile application to organize, track, and analyze the job search lifecycle. It separates active hiring stages from terminal outcomes, records every status transition for accurate analytics, and provides reliable local reminders.
+**LamarLog** is an offline-first, privacy-focused Flutter mobile application to organize, track, and analyze the job search lifecycle. It separates active hiring stages from terminal outcomes, records every status transition for accurate analytics, and provides reliable local reminders.
 
 ---
 
