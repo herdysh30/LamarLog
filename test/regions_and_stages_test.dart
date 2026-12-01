@@ -81,6 +81,27 @@ void main() {
         isTrue,
       );
     });
+
+    test('matches English Indonesian region names like South Jakarta, Jakarta',
+        () {
+      final southJkt =
+          IndonesiaRegionsService.searchInList(items, 'South Jakarta, Jakarta');
+      expect(southJkt, isNotEmpty);
+      expect(southJkt.first.displayLabel, 'Jakarta Selatan, DKI Jakarta');
+
+      final southTgr =
+          IndonesiaRegionsService.searchInList(items, 'South Tangerang');
+      expect(
+        southTgr.any((r) => r.displayLabel.contains('Tangerang Selatan')),
+        isTrue,
+      );
+
+      final westJava = IndonesiaRegionsService.searchInList(items, 'West Java');
+      expect(
+        westJava.any((r) => r.displayLabel == 'Jawa Barat'),
+        isTrue,
+      );
+    });
   });
 
   group('PipelineStageConfig', () {

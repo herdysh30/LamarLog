@@ -53,11 +53,21 @@ class _FormCompensationSectionState extends State<FormCompensationSection> {
   @override
   void initState() {
     super.initState();
-    _showOptional = widget.isEditing ||
-        widget.platformCtrl.text.isNotEmpty ||
-        widget.urlCtrl.text.isNotEmpty ||
-        widget.recruiterNameCtrl.text.isNotEmpty ||
-        widget.recruiterContactCtrl.text.isNotEmpty;
+    _showOptional = widget.isEditing || _hasOptionalValues;
+  }
+
+  bool get _hasOptionalValues =>
+      widget.platformCtrl.text.isNotEmpty ||
+      widget.urlCtrl.text.isNotEmpty ||
+      widget.recruiterNameCtrl.text.isNotEmpty ||
+      widget.recruiterContactCtrl.text.isNotEmpty;
+
+  @override
+  void didUpdateWidget(covariant FormCompensationSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_showOptional && _hasOptionalValues) {
+      _showOptional = true;
+    }
   }
 
   @override

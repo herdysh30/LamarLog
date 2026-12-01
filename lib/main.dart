@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,10 @@ import 'core/motion/app_motion.dart';
 import 'core/services/crash_report_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/preferences_service.dart';
+import 'core/services/share_intent_service.dart';
+import 'core/utils/shared_job_parser.dart';
 import 'features/applications/presentation/bloc/applications_bloc.dart';
+import 'features/applications/presentation/pages/application_form_page.dart';
 import 'features/onboarding/presentation/pages/onboarding_page.dart';
 
 Future<void> main() async {
@@ -108,7 +112,13 @@ class LamarLogApp extends StatefulWidget {
   State<LamarLogApp> createState() => _LamarLogAppState();
 }
 
-class _LamarLogAppState extends State<LamarLogApp> {
+class _LamarLogAppState extends State<LamarLogApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<SharedPayload>? _shareSub;
+  SharedPayload? _pendingShare;
+  SharedPayload? _lastHandledShare;
+  DateTime? _lastHandledShareAt;
+
   late ThemeMode _themeMode;
   late AppColorPalette _colorPalette;
   late String _defaultCurrency;
@@ -120,6 +130,7 @@ class _LamarLogAppState extends State<LamarLogApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _themeMode = widget.preferences.themeMode;
     _colorPalette = widget.preferences.colorPalette;
     _defaultCurrency = widget.preferences.defaultCurrency;
@@ -128,6 +139,80 @@ class _LamarLogAppState extends State<LamarLogApp> {
     _customPipelineStages = widget.preferences.pipelineStages;
     _reminderSchedule = widget.preferences.reminderSchedule;
     NotificationService.instance.reminderSchedule = _reminderSchedule;
+    _initShareListener();
+  }
+
+  void _initShareListener() {
+    _shareSub = ShareIntentService.instance.shareStream.listen(_onShareReceived);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkInitialShare());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkInitialShare();
+    }
+  }
+
+  Future<void> _checkInitialShare() async {
+    final initial = await ShareIntentService.instance.getInitialShare();
+    if (initial != null && mounted) {
+      _onShareReceived(initial);
+    }
+  }
+
+  void _onShareReceived(SharedPayload payload) {
+    if (!payload.hasContent) return;
+    final now = DateTime.now();
+    if (_lastHandledShare == payload &&
+        _lastHandledShareAt != null &&
+        now.difference(_lastHandledShareAt!).inMilliseconds < 1500) {
+      return;
+    }
+    _lastHandledShare = payload;
+    _lastHandledShareAt = now;
+
+    if (!_hasCompletedOnboarding) {
+      _pendingShare = payload;
+      return;
+    }
+    _openFormFromShare(payload);
+  }
+
+  void _openFormFromShare(SharedPayload payload) {
+    final nav = _navigatorKey.currentState;
+    if (nav == null) {
+      _pendingShare = payload;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final pending = _pendingShare;
+        if (pending != null && mounted && _navigatorKey.currentState != null) {
+          _pendingShare = null;
+          _openFormFromShare(pending);
+        }
+      });
+      return;
+    }
+
+    final draft = SharedJobParser.parse(
+      text: payload.text,
+      subject: payload.subject,
+    );
+    nav.push(
+      AppMotion.sharedAxisRoute<void>(
+        ApplicationFormPage(
+          initialDraft: draft,
+          defaultCurrency: _defaultCurrency,
+          returnToCallerOnCancel: true,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _shareSub?.cancel();
+    super.dispose();
   }
 
   void _updateThemeMode(ThemeMode mode) {
@@ -153,6 +238,13 @@ class _LamarLogAppState extends State<LamarLogApp> {
   void _completeOnboarding() {
     setState(() => _hasCompletedOnboarding = true);
     widget.preferences.setOnboardingCompleted(true);
+    final pending = _pendingShare;
+    if (pending != null) {
+      _pendingShare = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openFormFromShare(pending);
+      });
+    }
   }
 
   void _updatePipelineStages(List<PipelineStageConfig>? stages) {
@@ -206,6 +298,7 @@ class _LamarLogAppState extends State<LamarLogApp> {
             reminderSchedule: _reminderSchedule,
           ),
           child: MaterialApp(
+            navigatorKey: _navigatorKey,
             title: 'LamarLog',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light(_colorPalette),

@@ -133,6 +133,52 @@ class IndonesiaRegionsService {
     return results;
   }
 
+  /// Translates common English Indonesian region names (e.g. "South Jakarta",
+  /// "West Java") to their dataset equivalents ("selatan jakarta", "jawa barat").
+  static String normalizeEnglishAliases(String query) {
+    var q = query.trim().toLowerCase();
+    if (q.isEmpty) return '';
+
+    const multiWord = [
+      ('greater jakarta', 'dki jakarta'),
+      ('jakarta capital region', 'dki jakarta'),
+      ('special region of yogyakarta', 'di yogyakarta'),
+      ('west java', 'jawa barat'),
+      ('central java', 'jawa tengah'),
+      ('east java', 'jawa timur'),
+      ('north sumatra', 'sumatera utara'),
+      ('south sumatra', 'sumatera selatan'),
+      ('west sumatra', 'sumatera barat'),
+      ('south sulawesi', 'sulawesi selatan'),
+      ('north sulawesi', 'sulawesi utara'),
+      ('east kalimantan', 'kalimantan timur'),
+      ('south kalimantan', 'kalimantan selatan'),
+      ('west kalimantan', 'kalimantan barat'),
+      ('central kalimantan', 'kalimantan tengah'),
+      ('west nusa tenggara', 'nusa tenggara barat'),
+      ('east nusa tenggara', 'nusa tenggara timur'),
+    ];
+    for (final (en, id) in multiWord) {
+      q = q.replaceAll(RegExp(r'\b' + en + r'\b'), id);
+    }
+
+    const singleWord = {
+      'south': 'selatan',
+      'north': 'utara',
+      'central': 'pusat',
+      'west': 'barat',
+      'east': 'timur',
+      'java': 'jawa',
+      'sumatra': 'sumatera',
+      'city': 'kota',
+      'regency': 'kabupaten',
+    };
+    for (final entry in singleWord.entries) {
+      q = q.replaceAll(RegExp(r'\b' + entry.key + r'\b'), entry.value);
+    }
+    return q;
+  }
+
   /// Instant offline ranked search across all provinces, cities/regencies,
   /// districts (kecamatan), and global hubs.
   static List<RegionSuggestion> searchInList(
@@ -140,7 +186,7 @@ class IndonesiaRegionsService {
     String query, {
     int limit = 15,
   }) {
-    final normalized = query.trim().toLowerCase();
+    final normalized = normalizeEnglishAliases(query);
     if (normalized.isEmpty) {
       // Return popular hubs & major Indonesian cities when field is empty/focused
       const featured = {
@@ -162,8 +208,11 @@ class IndonesiaRegionsService {
           .toList();
     }
 
-    final tokens =
-        normalized.split(RegExp(r'[\s,]+')).where((t) => t.isNotEmpty).toList();
+    final tokens = normalized
+        .split(RegExp(r'[\s,]+'))
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList();
     if (tokens.isEmpty) return const [];
 
     final scored = <(int, RegionSuggestion)>[];

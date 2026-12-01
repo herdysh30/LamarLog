@@ -925,4 +925,17 @@ class AppStrings {
   String get updateServerFailed => isId
       ? 'Server gagal mengambil info rilis GitHub. Coba lagi nanti.'
       : 'Failed to fetch GitHub release info. Please try again later.';
+
+  // Share Intent Auto-Fill
+  String get fetchingJobDetails =>
+      isId ? 'Mengambil detail lowongan...' : 'Fetching job details...';
+  String get prefilledFromShareNote => isId
+      ? 'Data diisi otomatis dari tautan yang dibagikan — silakan periksa sebelum menyimpan.'
+      : 'Auto-filled from shared job — please review before saving.';
+  String get fetchJobDetailsIncomplete => isId
+      ? 'Detail otomatis belum lengkap — ketuk Coba lagi atau isi manual.'
+      : 'Could not fetch all details — tap Retry or fill manually.';
+  String get retryFetchJobDetails => isId ? 'Coba lagi' : 'Retry';
+  String get sharedImportBadge =>
+      isId ? 'Impor Otomatis' : 'Auto-filled';
 }

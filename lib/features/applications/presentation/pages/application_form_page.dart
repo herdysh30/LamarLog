@@ -5,8 +5,11 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/enums/application_enums.dart';
 import '../../../../core/l10n/app_strings.dart';
 import '../../../../core/layout/responsive.dart';
+import '../../../../core/models/application_draft.dart';
 import '../../../../core/motion/app_motion.dart';
 import '../../../../core/services/indonesia_regions_service.dart';
+import '../../../../core/services/job_url_metadata_fetcher.dart';
+import '../../../../core/services/share_intent_service.dart';
 import '../bloc/applications_bloc.dart';
 import '../widgets/form/form_compensation_section.dart';
 import '../widgets/form/form_core_section.dart';
@@ -18,11 +21,19 @@ class ApplicationFormPage extends StatefulWidget {
     this.existingApplication,
     this.initialStatusId,
     this.defaultCurrency = 'IDR',
+    this.initialDraft,
+    this.metadataFetcher,
+    this.returnToCallerOnCancel = false,
+    this.onReturnToCaller,
   });
 
   final JobApplication? existingApplication;
   final String? initialStatusId;
   final String defaultCurrency;
+  final ApplicationDraft? initialDraft;
+  final JobUrlMetadataFetcher? metadataFetcher;
+  final bool returnToCallerOnCancel;
+  final VoidCallback? onReturnToCaller;
 
   bool get isEditing => existingApplication != null;
 
@@ -51,6 +62,14 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
   late String _currency;
   late SalaryPeriod _salaryPeriod;
 
+  bool _userEditedWorkplace = false;
+  bool _userEditedJobType = false;
+  bool _userEditedCurrency = false;
+  bool _userEditedSalaryPeriod = false;
+  bool _isEnrichingMetadata = false;
+  bool _canRetryEnrichment = false;
+  bool _showPrefillBanner = false;
+
   List<RegionSuggestion> _regionSuggestions = const [];
   bool _showRegionSuggestions = false;
 
@@ -58,34 +77,51 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
   void initState() {
     super.initState();
     final app = widget.existingApplication;
+    final draft = app == null ? widget.initialDraft : null;
 
-    _companyCtrl = TextEditingController(text: app?.companyName ?? '');
-    _roleCtrl = TextEditingController(text: app?.roleTitle ?? '');
-    _locationCtrl = TextEditingController(text: app?.location ?? '');
+    _companyCtrl = TextEditingController(
+      text: app?.companyName ?? draft?.companyName ?? '',
+    );
+    _roleCtrl = TextEditingController(
+      text: app?.roleTitle ?? draft?.roleTitle ?? '',
+    );
+    _locationCtrl = TextEditingController(
+      text: app?.location ?? draft?.location ?? '',
+    );
+    final initialSalary = app?.expectedSalary ?? draft?.expectedSalary;
     _salaryCtrl = TextEditingController(
-      text: app?.expectedSalary != null
-          ? app!.expectedSalary!.toStringAsFixed(0)
-          : '',
+      text: initialSalary != null ? initialSalary.toStringAsFixed(0) : '',
     );
     _offeredSalaryCtrl = TextEditingController(
       text: app?.offeredSalary != null
           ? app!.offeredSalary!.toStringAsFixed(0)
           : '',
     );
-    _urlCtrl = TextEditingController(text: app?.vacancyUrl ?? '');
-    _platformCtrl = TextEditingController(text: app?.sourcePlatform ?? '');
-    _recruiterNameCtrl = TextEditingController(text: app?.recruiterName ?? '');
-    _recruiterContactCtrl =
-        TextEditingController(text: app?.recruiterContact ?? '');
+    _urlCtrl = TextEditingController(
+      text: app?.vacancyUrl ?? draft?.vacancyUrl ?? '',
+    );
+    _platformCtrl = TextEditingController(
+      text: app?.sourcePlatform ?? draft?.sourcePlatform ?? '',
+    );
+    _recruiterNameCtrl = TextEditingController(
+      text: app?.recruiterName ?? draft?.recruiterName ?? '',
+    );
+    _recruiterContactCtrl = TextEditingController(
+      text: app?.recruiterContact ?? draft?.recruiterContact ?? '',
+    );
 
-    _workplaceType = WorkplaceType.values.firstWhere(
-      (e) => e.name == app?.workplaceType,
-      orElse: () => WorkplaceType.remote,
-    );
-    _jobType = JobType.values.firstWhere(
-      (e) => e.name == app?.jobType,
-      orElse: () => JobType.fullTime,
-    );
+    _workplaceType = app != null
+        ? WorkplaceType.values.firstWhere(
+            (e) => e.name == app.workplaceType,
+            orElse: () => WorkplaceType.remote,
+          )
+        : (draft?.workplaceType ?? WorkplaceType.remote);
+    _jobType = app != null
+        ? JobType.values.firstWhere(
+            (e) => e.name == app.jobType,
+            orElse: () => JobType.fullTime,
+          )
+        : (draft?.jobType ?? JobType.fullTime);
     _statusId = app?.currentStatus ??
         widget.initialStatusId ??
         ApplicationStatus.wishlist.name;
@@ -93,15 +129,102 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
       (e) => e.name == app?.priority,
       orElse: () => PriorityLevel.medium,
     );
-    _currency = app?.currency ?? widget.defaultCurrency;
-    _salaryPeriod = SalaryPeriod.values.firstWhere(
-      (e) => e.name == app?.salaryPeriod,
-      orElse: () =>
-          _currency == 'USD' ? SalaryPeriod.yearly : SalaryPeriod.monthly,
-    );
+    _currency = app?.currency ?? draft?.currency ?? widget.defaultCurrency;
+    _salaryPeriod = app != null
+        ? SalaryPeriod.values.firstWhere(
+            (e) => e.name == app.salaryPeriod,
+            orElse: () =>
+                _currency == 'USD' ? SalaryPeriod.yearly : SalaryPeriod.monthly,
+          )
+        : (draft?.salaryPeriod ??
+            (_currency == 'USD' ? SalaryPeriod.yearly : SalaryPeriod.monthly));
+
+    _userEditedWorkplace = draft?.workplaceType != null;
+    _userEditedJobType = draft?.jobType != null;
+    _userEditedCurrency = draft?.currency != null;
+    _userEditedSalaryPeriod = draft?.salaryPeriod != null;
+    _showPrefillBanner = draft != null && draft.hasAnyData;
 
     _locationFocus.addListener(_onLocationFocusChanged);
     IndonesiaRegionsService.instance.ensureLoaded();
+
+    if (draft != null && draft.needsUrlEnrichment && draft.vacancyUrl != null) {
+      _isEnrichingMetadata = true;
+      _enrichFromUrl(draft.vacancyUrl!, fromInitState: true);
+    }
+  }
+
+  Future<void> _enrichFromUrl(
+    String url, {
+    bool fromInitState = false,
+  }) async {
+    if (!fromInitState) {
+      setState(() {
+        _isEnrichingMetadata = true;
+        _canRetryEnrichment = false;
+      });
+    }
+    final fetcher = widget.metadataFetcher ?? JobUrlMetadataFetcher.instance;
+    final fetched = await fetcher.fetch(url);
+    if (!mounted) return;
+    setState(() {
+      _isEnrichingMetadata = false;
+      if (fetched != null) {
+        _applyDraftMissing(fetched);
+      }
+      _canRetryEnrichment = _urlCtrl.text.trim().isNotEmpty &&
+          (_companyCtrl.text.trim().isEmpty || _roleCtrl.text.trim().isEmpty);
+    });
+  }
+
+  void _applyDraftMissing(ApplicationDraft draft) {
+    if (_companyCtrl.text.trim().isEmpty &&
+        (draft.companyName?.trim().isNotEmpty ?? false)) {
+      _companyCtrl.text = draft.companyName!.trim();
+    }
+    if (_roleCtrl.text.trim().isEmpty &&
+        (draft.roleTitle?.trim().isNotEmpty ?? false)) {
+      _roleCtrl.text = draft.roleTitle!.trim();
+    }
+    if (_locationCtrl.text.trim().isEmpty &&
+        (draft.location?.trim().isNotEmpty ?? false)) {
+      _locationCtrl.text = draft.location!.trim();
+    }
+    if (_salaryCtrl.text.trim().isEmpty && draft.expectedSalary != null) {
+      _salaryCtrl.text = draft.expectedSalary!.toStringAsFixed(0);
+    }
+    if (_platformCtrl.text.trim().isEmpty &&
+        (draft.sourcePlatform?.trim().isNotEmpty ?? false)) {
+      _platformCtrl.text = draft.sourcePlatform!.trim();
+    }
+    if (_urlCtrl.text.trim().isEmpty &&
+        (draft.vacancyUrl?.trim().isNotEmpty ?? false)) {
+      _urlCtrl.text = draft.vacancyUrl!.trim();
+    }
+    if (_recruiterNameCtrl.text.trim().isEmpty &&
+        (draft.recruiterName?.trim().isNotEmpty ?? false)) {
+      _recruiterNameCtrl.text = draft.recruiterName!.trim();
+    }
+    if (_recruiterContactCtrl.text.trim().isEmpty &&
+        (draft.recruiterContact?.trim().isNotEmpty ?? false)) {
+      _recruiterContactCtrl.text = draft.recruiterContact!.trim();
+    }
+    if (!_userEditedWorkplace && draft.workplaceType != null) {
+      _workplaceType = draft.workplaceType!;
+    }
+    if (!_userEditedJobType && draft.jobType != null) {
+      _jobType = draft.jobType!;
+    }
+    if (!_userEditedCurrency &&
+        (draft.currency?.trim().isNotEmpty ?? false)) {
+      _currency = draft.currency!.trim();
+    }
+    if (!_userEditedSalaryPeriod && draft.salaryPeriod != null) {
+      _salaryPeriod = draft.salaryPeriod!;
+    }
+    if (draft.hasAnyData) {
+      _showPrefillBanner = true;
+    }
   }
 
   Future<void> _onLocationFocusChanged() async {
@@ -143,6 +266,17 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
     super.dispose();
   }
 
+  void _handleCancelOrBack() {
+    Navigator.of(context).pop();
+    if (widget.returnToCallerOnCancel) {
+      if (widget.onReturnToCaller != null) {
+        widget.onReturnToCaller!();
+      } else {
+        ShareIntentService.instance.returnToCallerApp();
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -155,18 +289,25 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
       _statusId = activeStages.first.id;
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.isEditing ? s.editApplication : s.addApplication,
-          style: theme.textTheme.titleMedium,
+    return PopScope(
+      canPop: !widget.returnToCallerOnCancel,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleCancelOrBack();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.isEditing ? s.editApplication : s.addApplication,
+            style: theme.textTheme.titleMedium,
+          ),
+          leading: IconButton(
+            tooltip: 'Back',
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+            onPressed: _handleCancelOrBack,
+          ),
         ),
-        leading: IconButton(
-          tooltip: 'Back',
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ),
       body: ResponsiveCenter(
         maxWidth: 680,
         child: Form(
@@ -174,6 +315,18 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
           child: ListView(
             padding: Responsive.pagePadding(context, bottom: 24),
             children: [
+              if (_isEnrichingMetadata || _showPrefillBanner) ...[
+                _ShareImportStatusBanner(
+                  isEnriching: _isEnrichingMetadata,
+                  canRetry: _canRetryEnrichment,
+                  onRetry: () {
+                    final url = _urlCtrl.text.trim();
+                    if (url.isNotEmpty) _enrichFromUrl(url);
+                  },
+                  onDismiss: () => setState(() => _showPrefillBanner = false),
+                ),
+                const SizedBox(height: 12),
+              ],
               FormCoreSection(
                 companyCtrl: _companyCtrl,
                 roleCtrl: _roleCtrl,
@@ -200,8 +353,14 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
               FormWorkArrangementSection(
                 workplaceType: _workplaceType,
                 jobType: _jobType,
-                onWorkplaceChanged: (v) => setState(() => _workplaceType = v),
-                onJobTypeChanged: (v) => setState(() => _jobType = v),
+                onWorkplaceChanged: (v) => setState(() {
+                  _userEditedWorkplace = true;
+                  _workplaceType = v;
+                }),
+                onJobTypeChanged: (v) => setState(() {
+                  _userEditedJobType = true;
+                  _jobType = v;
+                }),
               ),
               const SizedBox(height: 14),
               FormPipelineStatusSection(
@@ -223,10 +382,14 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
                 salaryPeriod: _salaryPeriod,
                 statusId: _statusId,
                 isEditing: widget.isEditing,
-                onSalaryPeriodChanged: (v) => setState(() => _salaryPeriod = v),
-                onToggleCurrency: () => setState(
-                  () => _currency = _currency == 'IDR' ? 'USD' : 'IDR',
-                ),
+                onSalaryPeriodChanged: (v) => setState(() {
+                  _userEditedSalaryPeriod = true;
+                  _salaryPeriod = v;
+                }),
+                onToggleCurrency: () => setState(() {
+                  _userEditedCurrency = true;
+                  _currency = _currency == 'IDR' ? 'USD' : 'IDR';
+                }),
                 onPlatformChanged: () => setState(() {}),
                 onClearPlatform: () {
                   _platformCtrl.clear();
@@ -272,7 +435,7 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
                             ),
                             side: BorderSide(color: cs.outlineVariant),
                           ),
-                          onPressed: () => Navigator.of(context).pop(),
+                          onPressed: _handleCancelOrBack,
                           child: Text(s.cancel),
                         ),
                       ),
@@ -315,6 +478,7 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -381,5 +545,94 @@ class _ApplicationFormPageState extends State<ApplicationFormPage> {
     }
 
     Navigator.of(context).pop(true);
+  }
+}
+
+class _ShareImportStatusBanner extends StatelessWidget {
+  const _ShareImportStatusBanner({
+    required this.isEnriching,
+    required this.canRetry,
+    required this.onRetry,
+    required this.onDismiss,
+  });
+
+  final bool isEnriching;
+  final bool canRetry;
+  final VoidCallback onRetry;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final s = AppLocaleScope.of(context);
+
+    final text = isEnriching
+        ? s.fetchingJobDetails
+        : (canRetry ? s.fetchJobDetailsIncomplete : s.prefilledFromShareNote);
+
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: cs.primaryContainer.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: cs.primary.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          children: [
+            if (isEnriching)
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: cs.primary,
+                ),
+              )
+            else
+              Icon(
+                Icons.auto_awesome_rounded,
+                size: 18,
+                color: cs.primary,
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: cs.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            if (!isEnriching && canRetry)
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: onRetry,
+                child: Text(s.retryFetchJobDetails),
+              ),
+            if (!isEnriching)
+              IconButton(
+                tooltip: s.isId ? 'Tutup' : 'Close',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: onDismiss,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

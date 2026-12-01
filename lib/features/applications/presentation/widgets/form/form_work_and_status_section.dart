@@ -137,14 +137,23 @@ class FormPipelineStatusSection extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(s.pipelineStage, style: theme.textTheme.labelMedium),
-              if (stageIdx >= 0)
+              Expanded(
+                child: Text(
+                  s.pipelineStage,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium,
+                ),
+              ),
+              if (stageIdx >= 0) ...[
+                const SizedBox(width: 8),
                 Text(
                   s.stageOf(stageIdx + 1, activeStages.length),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: cs.primary,
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
