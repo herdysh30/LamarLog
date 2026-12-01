@@ -2,6 +2,17 @@
 
 All notable changes to **LamarLog** (formerly ApplyFlow) are documented in this file.
 
+## [1.4.0] - 2026-12-01
+
+### Added
+- **Internship / Magang Job Type:** Added `JobType.internship` (`Internship` / `Magang`) across forms, cards, detail view, and CSV exports.
+- **Android Share Target Auto-Fill:** Added Android `ACTION_SEND` (`text/plain` & `image/*`) receiver (`MainActivity.kt` + `ShareIntentService`) and offline parser (`SharedJobParser`) + lightweight JSON-LD/OpenGraph metadata fetcher (`JobUrlMetadataFetcher`) supporting LinkedIn, JobStreet, Glints, Kalibrr, Dealls, etc., with auto-retry, a manual `Retry`/`Coba lagi` banner, and return-to-caller navigation on Back/Cancel.
+- **English Indonesian Region Matching:** Added `normalizeEnglishAliases` in `IndonesiaRegionsService` and parser support so English region names (`South Jakarta, Jakarta`, `West Java`, `Area DKI Jakarta`) map to Indonesian dataset locations.
+
+### Fixed
+- **Glints Share URL Normalization:** Stripped Glints `/share/<uuid>` tracking suffix to fetch canonical job pages cleanly without hitting Cloudflare 403 challenges.
+- **Indonesian Pipeline Stage Header 360dp Overflow:** Wrapped `FormPipelineStatusSection` stage label in `Expanded` with ellipsis to prevent horizontal overflow on narrow screens.
+
 ## [1.3.4] - 2026-11-28
 
 ### Fixed

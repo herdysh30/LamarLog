@@ -85,7 +85,7 @@ class CrashReportService {
 
   static final CrashReportService instance = CrashReportService._();
 
-  static const String appVersion = '1.3.4';
+  static const String appVersion = '1.4.0';
   static const String githubOwner = 'herdysh30';
   static const String githubRepo = 'LamarLog';
 
