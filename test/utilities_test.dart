@@ -1,5 +1,6 @@
 import 'package:lamarlog/core/database/app_database.dart';
 import 'package:lamarlog/core/enums/application_enums.dart';
+import 'package:lamarlog/core/l10n/app_strings.dart';
 import 'package:lamarlog/core/utils/contact_launcher.dart';
 import 'package:lamarlog/core/utils/csv_exporter.dart';
 import 'package:lamarlog/core/utils/stale_application_helper.dart';
@@ -136,6 +137,16 @@ void main() {
       expect(csv.startsWith('\uFEFF'), isTrue);
       expect(csv, contains('ID,Company,Role,Platform,Status'));
       expect(csv, contains('"Tech, Inc.",Flutter Engineer,Glints,Sudah Kirim'));
+    });
+  });
+
+  group('JobType.internship', () {
+    test('exposes internship enum value and localized labels', () {
+      expect(JobType.values, contains(JobType.internship));
+      expect(JobType.internship.name, 'internship');
+      expect(JobType.internship.label, 'Internship');
+      expect(const AppStrings('en').jobTypeLabel(JobType.internship), 'Internship');
+      expect(const AppStrings('id').jobTypeLabel(JobType.internship), 'Magang');
     });
   });
 }

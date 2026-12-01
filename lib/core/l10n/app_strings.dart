@@ -810,6 +810,7 @@ class AppStrings {
       JobType.contract => 'Kontrak',
       JobType.partTime => 'Paruh Waktu',
       JobType.freelance => 'Freelance',
+      JobType.internship => 'Magang',
     };
   }
 

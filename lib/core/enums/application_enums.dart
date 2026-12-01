@@ -39,7 +39,8 @@ enum JobType {
   fullTime('Full-time'),
   contract('Contract'),
   partTime('Part-time'),
-  freelance('Freelance');
+  freelance('Freelance'),
+  internship('Internship');
 
   const JobType(this.label);
   final String label;
